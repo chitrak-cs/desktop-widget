@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Give Ubuntu 24.04 (GNOME 46) a macOS-inspired look, using only what ships with Ubuntu:
 #   - generated retro / brutalist "coder x gamer" wallpaper, drawn at your screen size
-#   - floating, centered, auto-hiding dock at the bottom, with a frosted-glass finish
+#   - floating, centered dock over your windows at the bottom, with a frosted-glass finish
 #   - blue accent (macOS default) on Yaru, weekday in the top-bar clock
 #   - translucent top bar + glass dock (small bundled GNOME Shell extension)
 #
@@ -24,7 +24,7 @@ KEYS=(
   "org.gnome.desktop.screensaver picture-uri"
   "org.gnome.shell enabled-extensions"
   "$DOCK dock-position" "$DOCK extend-height" "$DOCK dock-fixed" "$DOCK autohide"
-  "$DOCK intellihide" "$DOCK dash-max-icon-size" "$DOCK transparency-mode"
+  "$DOCK intellihide" "$DOCK intellihide-mode" "$DOCK manualhide" "$DOCK dash-max-icon-size" "$DOCK transparency-mode"
   "$DOCK background-opacity" "$DOCK custom-theme-shrink" "$DOCK show-apps-at-top"
   "$DOCK show-mounts" "$DOCK show-trash" "$DOCK click-action" "$DOCK running-indicator-style"
 )
@@ -63,9 +63,11 @@ gsettings set $IFACE clock-show-weekday true
 # 4. Dock ---------------------------------------------------------------------------------
 gsettings set $DOCK dock-position 'BOTTOM'
 gsettings set $DOCK extend-height false          # floating pill, not edge-to-edge
-gsettings set $DOCK dock-fixed false             # hides only when a window overlaps it
-gsettings set $DOCK autohide true
-gsettings set $DOCK intellihide true
+gsettings set $DOCK dock-fixed false             # never takes screen space from windows
+gsettings set $DOCK autohide false
+gsettings set $DOCK intellihide true             # with ALWAYS_ON_TOP: floats over windows, always
+gsettings set $DOCK intellihide-mode ALWAYS_ON_TOP   # shown (hides for fullscreen). The Quick Settings
+                                                 # "Dock" tile hides the dock or switches modes.
 gsettings set $DOCK dash-max-icon-size 48
 gsettings set $DOCK transparency-mode 'DEFAULT'   # the extension's mirror CSS draws the background
 gsettings set $DOCK custom-theme-shrink true

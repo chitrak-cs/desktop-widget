@@ -1,10 +1,14 @@
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import * as Background from 'resource:///org/gnome/shell/ui/background.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {WorkspaceBackground} from 'resource:///org/gnome/shell/ui/workspace.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import {QuickMenuToggle, SystemIndicator} from 'resource:///org/gnome/shell/ui/quickSettings.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 // Most of the look lives in stylesheet.css. This file adds the style classes those rules
@@ -16,6 +20,71 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 const BLUR = 'macwidgets-glass';
 const BACKDROP_BLUR = {radius: 60, brightness: 0.55};
+
+// Quick Settings tile "Dock". Click it to show or hide the dock completely (Ubuntu Dock's
+// manualhide). Its menu picks how a shown dock behaves:
+//   Always shown - floats on top of every window (except fullscreen ones), takes no space
+//   Auto-hide    - slides away when a window touches it, back on bottom-edge hover
+// Both use Ubuntu Dock's intellihide; only the windows it treats as "in the way" differ.
+// (With every hide mode off, Ubuntu Dock would hide itself for good.)
+const DOCK_SCHEMA = 'org.gnome.shell.extensions.dash-to-dock';
+const DOCK_MODES = [
+    {label: 'Always shown', intellihideMode: 'ALWAYS_ON_TOP', autohide: false},
+    {label: 'Auto-hide', intellihideMode: 'ALL_WINDOWS', autohide: true},
+];
+
+const DockToggle = GObject.registerClass(
+class DockToggle extends QuickMenuToggle {
+    _init(settings) {
+        super._init({title: 'Dock', iconName: 'user-desktop-symbolic', toggleMode: true,
+            menuEnabled: true});
+        this._settings = settings;
+        this.menu.setHeader('user-desktop-symbolic', 'Dock');
+        this._items = DOCK_MODES.map(mode => {
+            const item = new PopupMenu.PopupMenuItem(mode.label);
+            item.connect('activate', () => this._setMode(mode));
+            this.menu.addMenuItem(item);
+            return item;
+        });
+        for (const key of ['manualhide', 'autohide', 'intellihide', 'intellihide-mode', 'dock-fixed'])
+            settings.connectObject(`changed::${key}`, () => this._sync(), this);
+        // toggleMode flips `checked` before 'clicked' fires, so it already holds the new state
+        this.connect('clicked', () => settings.set_boolean('manualhide', !this.checked));
+        this._sync();
+    }
+
+    _setMode(mode) {
+        const s = this._settings;
+        s.set_boolean('dock-fixed', false);
+        s.set_boolean('intellihide', true);
+        s.set_string('intellihide-mode', mode.intellihideMode);
+        s.set_boolean('autohide', mode.autohide);
+        s.set_boolean('manualhide', false);   // picking a mode also shows the dock
+    }
+
+    _currentMode() {
+        const s = this._settings;
+        return DOCK_MODES.find(m => s.get_boolean('intellihide') &&
+            s.get_string('intellihide-mode') === m.intellihideMode) ?? null;
+    }
+
+    _sync() {
+        const hidden = this._settings.get_boolean('manualhide');
+        const mode = this._currentMode();
+        this.checked = !hidden;
+        this.subtitle = hidden ? 'Hidden' : mode?.label ?? 'Custom';
+        DOCK_MODES.forEach((m, i) => this._items[i].setOrnament(
+            m === mode ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE));
+    }
+});
+
+const DockIndicator = GObject.registerClass(
+class DockIndicator extends SystemIndicator {
+    _init(settings) {
+        super._init();
+        this.quickSettingsItems.push(new DockToggle(settings));
+    }
+});
 
 function findDockBackgrounds(actor, found = []) {
     if (actor.has_style_class_name?.('dash-background'))
@@ -36,6 +105,15 @@ export default class MacWidgetsShellLook extends Extension {
         this._addedId = Main.layoutManager.uiGroup.connect('child-added', () => this._scanSoon());
         this._scanSoon();
         this._enableOverview();
+        this._enableDockToggle();
+    }
+
+    _enableDockToggle() {
+        const source = Gio.SettingsSchemaSource.get_default();
+        if (!source.lookup(DOCK_SCHEMA, true))   // no Ubuntu Dock / Dash to Dock: no tile
+            return;
+        this._dockIndicator = new DockIndicator(new Gio.Settings({schema_id: DOCK_SCHEMA}));
+        Main.panel.statusArea.quickSettings.addExternalIndicator(this._dockIndicator);
     }
 
     // ---------------------------------------------------------------- overview
@@ -139,6 +217,11 @@ export default class MacWidgetsShellLook extends Extension {
 
     disable() {
         this._disableOverview();
+        if (this._dockIndicator) {
+            this._dockIndicator.quickSettingsItems.forEach(item => item.destroy());
+            this._dockIndicator.destroy();
+            this._dockIndicator = null;
+        }
         Main.panel.remove_style_class_name('macwidgets-translucent');
         Main.layoutManager.uiGroup.remove_style_class_name('macwidgets-mirror');
         Main.layoutManager.uiGroup.disconnect(this._addedId);

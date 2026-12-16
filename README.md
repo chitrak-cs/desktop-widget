@@ -52,7 +52,7 @@ Docker containers are named too.
 `theme/apply_mac_look.sh` gives GNOME a matching look:
 
 - **Wallpaper:** a generated pixel-art one (a gamepad in code braces and a game HUD), drawn at your exact screen size so the pixels stay crisp.
-- **Glass dock:** a floating, auto-hiding dock with a **real frosted-glass blur** behind it, done with GNOME's own `Shell.BlurEffect` in a small bundled extension.
+- **Glass dock:** a floating dock with a **real frosted-glass blur** behind it, done with GNOME's own `Shell.BlurEffect` in a small bundled extension. It floats over your windows without taking screen space. A **Dock** tile in Quick Settings (the top-right menu) hides or shows it; its arrow switches between *Always shown* and *Auto-hide*.
 - **Mission Control overview:** press **Super** and the desktop blurs away behind your windows. The search bar, window titles and app grid get the same mirror-glass finish as the widgets.
 - **Top bar:** translucent.
 - **Colors:** the blue accent on Yaru, plus the weekday in the clock.
