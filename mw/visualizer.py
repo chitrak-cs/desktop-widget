@@ -109,6 +109,18 @@ class Capture(threading.Thread):
             self.proc.terminate()
 
 
+BROWSERS = ("chrome", "chromium", "firefox", "brave", "edge", "vivaldi", "opera", "epiphany", "web")
+
+
+def is_music(player):
+    """Music apps always count. Browsers report every tab's media, and a YouTube
+    video comes with no album, while YouTube Music, Spotify Web and the like set one."""
+    ident = (player.get("identity", "") + " " + player.get("name", "")).lower()
+    if any(b in ident for b in BROWSERS):
+        return bool(player.get("album"))
+    return True
+
+
 class VisualizerWidget(GlassWidget):
     key = "visualizer"
     title = "Visualizer"
@@ -119,13 +131,19 @@ class VisualizerWidget(GlassWidget):
         self.frames = collections.deque(maxlen=12)
         self.levels = [0.0] * BARS
         self.peaks = [0.0] * BARS
+        self.remote = False
         self.capture = None
         self.last_playing = 0.0
         self._idle_drawn = False
 
     def _player(self):
+        """The music player to follow: a playing song, never a video."""
         np = next((w for w in self.ctx.widgets if w.key == "nowplaying"), None)
-        return np.player if np else None
+        if not np:
+            return None
+        music = [p for p in getattr(np, "players", []) if is_music(p)]
+        return next((p for p in music if p["status"] == "Playing"), None) \
+            or (np.player if np.player in music else None)
 
     def tick(self):
         player = self._player()
@@ -136,6 +154,7 @@ class VisualizerWidget(GlassWidget):
             if not self.capture or not self.capture.is_alive():
                 self.capture = Capture(self.frames)
                 self.capture.start()
+                self.listen_since = now
         elif self.capture and now - self.last_playing > 3:   # paused for 3 s: stop listening
             self.capture.stop()
             self.capture = None
@@ -143,6 +162,12 @@ class VisualizerWidget(GlassWidget):
         while len(self.frames) > 4:            # fell behind (bursty delivery): skip ahead
             self.frames.popleft()
         target = self.frames.popleft() if self.frames else [0.0] * BARS
+        if any(target):
+            self.last_sound = now
+        # Playing, but nothing has come out of these speakers for a few seconds:
+        # the music is on another device (Spotify Connect, a phone, a TV...).
+        self.remote = bool(playing and self.capture
+                           and now - max(getattr(self, "listen_since", now), getattr(self, "last_sound", 0)) > 4)
         for i, v in enumerate(target):
             cur = self.levels[i]
             self.levels[i] = cur + (v - cur) * 0.55 if v > cur else cur * 0.86 + v * 0.14
@@ -151,6 +176,10 @@ class VisualizerWidget(GlassWidget):
         if active:
             self._idle_drawn = False
             return True
+        header = ((player.get("title"), player.get("artist"), player["status"]) if player else None, self.remote)
+        if header != getattr(self, "_drawn_header", None):
+            self._drawn_header = header           # track changed while resting: repaint the title
+            self._idle_drawn = False
         if self._idle_drawn:
             return False                        # resting and already painted: no redraw
         self._idle_drawn = True
@@ -169,6 +198,10 @@ class VisualizerWidget(GlassWidget):
         else:
             text(cr, "Visualizer", 16, 13, 12, t.fg2, weight=700)
             text(cr, "Play some music", w - 16, 13, 11.5, t.fg3, weight=500, align="right")
+
+        if getattr(self, "remote", False):
+            text(cr, "Playing on another device", w / 2, h / 2 - 14, 11.5, t.fg3, weight=500,
+                 align="center", anchor="middle")
 
         grad = cairo.LinearGradient(16, 0, w - 16, 0)
         for k, c in enumerate(COLORS):

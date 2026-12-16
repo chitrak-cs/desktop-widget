@@ -27,3 +27,89 @@
 .macwidgets-mirror #dashtodockContainer.bottom #dash .dash-separator {
   background-color: rgba(255, 255, 255, 0.20);
 }
+
+/* ---------------------------------------------------------------------------
+   Super overview: Mission Control style. The blurred wallpaper backdrop comes
+   from extension.js. Everything on top gets the widgets' mirror finish: gloss,
+   reflection streaks and a chrome edge, drawn by theme/make_glass_assets.py into
+   glass/*.png and stretched over each surface as a 9-slice border-image (the
+   number is the corner size that stays unstretched).
+   ------------------------------------------------------------------------- */
+
+/* The workspace card: its wallpaper fades out, leaving a mirror-glass pane. */
+#overviewGroup .workspace-background {
+  background-color: transparent;
+  border-image: url("glass/card.png") 30;
+  box-shadow: 0 12px 48px 0 rgba(0, 0, 0, 0.45);
+}
+
+/* Search bar */
+#overviewGroup .search-entry {
+  background-color: transparent;
+  border: none;
+  border-image: url("glass/search.png") 19;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.30);
+  color: #ffffff;
+}
+#overviewGroup .search-entry:focus {
+  border-image: url("glass/search-focus.png") 19;
+}
+#overviewGroup .search-entry .search-entry-icon,
+#overviewGroup .search-entry StLabel.hint-text {
+  color: rgba(255, 255, 255, 0.60);
+}
+
+/* Window titles under the previews */
+.window-caption {
+  background-color: transparent;
+  border: none;
+  border-image: url("glass/caption.png") 10;
+  padding: 5px 12px;
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+/* Close button on window previews */
+.window-close {
+  background-color: rgba(40, 40, 48, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.40);
+}
+.window-close:hover {
+  background-color: rgba(255, 95, 87, 0.92);
+}
+
+/* Workspace thumbnails (shown with more than one workspace in use) */
+.workspace-thumbnails .workspace-thumbnail {
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.40);
+}
+.workspace-thumbnail-indicator {
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  border-radius: 10px;
+}
+
+/* Search results and app grid */
+#overviewGroup .search-section-content {
+  background-color: transparent;
+  border: none;
+  border-image: url("glass/section.png") 16;
+}
+#overviewGroup .overview-tile,
+#overviewGroup .grid-search-result {
+  background-color: transparent;
+}
+#overviewGroup .overview-tile:hover,
+#overviewGroup .grid-search-result:hover,
+#overviewGroup .overview-tile:focus,
+#overviewGroup .grid-search-result:focus,
+#overviewGroup .app-folder {
+  background-color: transparent;
+  border-image: url("glass/tile.png") 20;
+}
+.app-folder-dialog {
+  background-color: transparent;
+  border: none;
+  border-image: url("glass/dialog.png") 28;
+}

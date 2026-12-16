@@ -1,14 +1,21 @@
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
+import * as Background from 'resource:///org/gnome/shell/ui/background.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {WorkspaceBackground} from 'resource:///org/gnome/shell/ui/workspace.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 // Most of the look lives in stylesheet.css. This file adds the style classes those rules
 // hang on, and gives Ubuntu Dock's background a real frosted-glass blur (GNOME's own
 // Shell.BlurEffect, the same effect the lock screen uses), which CSS alone can't do.
+// It also gives the Super overview a Mission Control feel: the wallpaper behind it is
+// blurred and dimmed, and each workspace's sharp wallpaper fades out as the overview
+// opens, so windows float over frosted glass.
 
 const BLUR = 'macwidgets-glass';
+const BACKDROP_BLUR = {radius: 60, brightness: 0.55};
 
 function findDockBackgrounds(actor, found = []) {
     if (actor.has_style_class_name?.('dash-background'))
@@ -28,6 +35,66 @@ export default class MacWidgetsShellLook extends Extension {
         // The dock is rebuilt when its settings or the monitors change: re-apply on new chrome.
         this._addedId = Main.layoutManager.uiGroup.connect('child-added', () => this._scanSoon());
         this._scanSoon();
+        this._enableOverview();
+    }
+
+    // ---------------------------------------------------------------- overview
+    _enableOverview() {
+        // A blurred copy of the wallpaper behind everything in the overview.
+        this._backdrop = new Meta.BackgroundGroup({name: 'macwidgets-overview-backdrop'});
+        Main.layoutManager.overviewGroup.insert_child_at_index(this._backdrop, 0);
+        this._bgManagers = [];
+        this._buildBackdrop();
+        this._monitorsId = Main.layoutManager.connect('monitors-changed', () => this._buildBackdrop());
+
+        // Fade each workspace card's sharp wallpaper as the overview opens. GNOME calls
+        // _updateBorderRadius() on every step of the open/close animation, with the
+        // progress in _stateAdjustment (0 = desktop, 1 = overview).
+        this._cards = new Set();
+        const cards = this._cards;
+        const original = WorkspaceBackground.prototype._updateBorderRadius;
+        this._originalUpdate = original;
+        WorkspaceBackground.prototype._updateBorderRadius = function () {
+            original.call(this);
+            if (!cards.has(this)) {   // GNOME rebuilds the cards on every overview: let them go
+                cards.add(this);
+                this.connect('destroy', () => cards.delete(this));
+            }
+            const progress = Math.min(1, Math.max(0, this._stateAdjustment.value));
+            this._bin.opacity = Math.round(255 * (1 - progress));
+        };
+    }
+
+    _buildBackdrop() {
+        for (const manager of this._bgManagers)
+            manager.destroy();
+        this._bgManagers = [];
+        Main.layoutManager.monitors.forEach((_monitor, monitorIndex) => {
+            const manager = new Background.BackgroundManager({
+                container: this._backdrop,
+                monitorIndex,
+                controlPosition: true,
+            });
+            // The background actor is replaced when the wallpaper changes: blur the new one.
+            const blur = () => manager.backgroundActor.add_effect_with_name(
+                BLUR, new Shell.BlurEffect({mode: Shell.BlurMode.ACTOR, ...BACKDROP_BLUR}));
+            blur();
+            manager.connect('changed', blur);
+            this._bgManagers.push(manager);
+        });
+    }
+
+    _disableOverview() {
+        WorkspaceBackground.prototype._updateBorderRadius = this._originalUpdate;
+        for (const card of this._cards) {
+            if (card._bin)
+                card._bin.opacity = 255;
+        }
+        Main.layoutManager.disconnect(this._monitorsId);
+        for (const manager of this._bgManagers)
+            manager.destroy();
+        this._backdrop.destroy();
+        this._cards = this._bgManagers = this._backdrop = this._originalUpdate = null;
     }
 
     _scanSoon() {
@@ -71,6 +138,7 @@ export default class MacWidgetsShellLook extends Extension {
     }
 
     disable() {
+        this._disableOverview();
         Main.panel.remove_style_class_name('macwidgets-translucent');
         Main.layoutManager.uiGroup.remove_style_class_name('macwidgets-mirror');
         Main.layoutManager.uiGroup.disconnect(this._addedId);

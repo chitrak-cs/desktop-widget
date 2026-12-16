@@ -15,5 +15,11 @@ X-GNOME-Autostart-Delay=3
 NoDisplay=true
 DESKTOP
 pkill -f "^/usr/bin/python3 $HERE/macwidgets.py" 2>/dev/null && sleep 0.5 || true
-setsid nohup /usr/bin/python3 "$HERE/macwidgets.py" >/dev/null 2>&1 &
+# Start through the systemd user manager, so the widgets run as a normal desktop app
+# whatever launched this script. From a sandboxed terminal (a snap, an AppArmor-confined
+# tool) they would inherit its confinement, and snapped players such as Spotify refuse
+# MPRIS calls from confined programs, so Now Playing couldn't see them.
+if ! systemd-run --user --collect --quiet /usr/bin/python3 "$HERE/macwidgets.py" 2>/dev/null; then
+  setsid nohup /usr/bin/python3 "$HERE/macwidgets.py" >/dev/null 2>&1 &
+fi
 echo "Widgets running, and set to start at login."

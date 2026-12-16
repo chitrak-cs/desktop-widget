@@ -37,6 +37,7 @@ class NowPlayingWidget(GlassWidget):
     def setup(self):
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         self.player = None
+        self.players = []          # every MPRIS player seen in the last poll
         self.preferred = None
         self._polling = False
         self._art = {}            # url -> (thumbnail, background) | None while loading | False on error
@@ -71,6 +72,7 @@ class NowPlayingWidget(GlassWidget):
                     "name": name, "identity": ident or name[len(MPRIS_PREFIX):].split(".")[0].title(),
                     "status": props.get("PlaybackStatus", "Stopped"),
                     "title": md.get("xesam:title") or "",
+                    "album": md.get("xesam:album") or "",
                     "artist": ", ".join(artist) if isinstance(artist, list) else str(artist),
                     "art": md.get("mpris:artUrl") or "",
                     "length": int(md.get("mpris:length") or 0),
@@ -83,6 +85,7 @@ class NowPlayingWidget(GlassWidget):
 
     def _on_poll(self, players):
         self._polling = False
+        self.players = players
         playing = [p for p in players if p["status"] == "Playing"]
         if playing:
             pick = next((p for p in playing if p["name"] == self.preferred), playing[0])

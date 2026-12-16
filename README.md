@@ -53,6 +53,7 @@ Docker containers are named too.
 
 - **Wallpaper:** a generated pixel-art one (a gamepad in code braces and a game HUD), drawn at your exact screen size so the pixels stay crisp.
 - **Glass dock:** a floating, auto-hiding dock with a **real frosted-glass blur** behind it, done with GNOME's own `Shell.BlurEffect` in a small bundled extension.
+- **Mission Control overview:** press **Super** and the desktop blurs away behind your windows. The search bar, window titles and app grid get the same mirror-glass finish as the widgets.
 - **Top bar:** translucent.
 - **Colors:** the blue accent on Yaru, plus the weekday in the clock.
 
@@ -158,7 +159,8 @@ theme/
   apply_mac_look.sh      apply the desktop theme (backs up first)
   restore_look.sh        undo it
   make_wallpaper_arcade.py   pixel-art wallpaper generator
-  topbar-extension/      GNOME Shell extension: translucent top bar, glass dock
+  make_glass_assets.py   draws the mirror-glass images the overview uses
+  topbar-extension/      GNOME Shell extension: top bar, glass dock, overview
 install.sh / uninstall.sh
 ```
 

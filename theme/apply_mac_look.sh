@@ -77,7 +77,7 @@ gsettings set $DOCK running-indicator-style 'DOTS'
 
 # 5. Translucent top bar ------------------------------------------------------------------
 mkdir -p "$EXT_DIR"
-cp "$HERE/topbar-extension/"* "$EXT_DIR/"
+cp -r "$HERE/topbar-extension/"* "$EXT_DIR/"
 enabled="$(gsettings get org.gnome.shell enabled-extensions)"
 if [[ "$enabled" != *"$EXT_UUID"* ]]; then
   gsettings set org.gnome.shell enabled-extensions "$(python3 -c '
