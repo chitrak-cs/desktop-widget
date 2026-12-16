@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Personal files: created on first run with defaults
+config.json
+todo.md
+
+# Backups of your own GNOME settings, made by theme/apply_mac_look.sh
+theme/backups/
+
+# Planning notes and AI assistant files
+.claude/
+plans/
+*.plan.md
+CLAUDE.md
+CLAUDE.local.md
+notes/
+
+# Generated / scratch
+*.log
+*.tmp
+preview*.png
+.cache/
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store

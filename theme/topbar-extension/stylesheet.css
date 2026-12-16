@@ -1,0 +1,29 @@
+#panel.macwidgets-translucent {
+  background-color: rgba(16, 16, 22, 0.38);
+  transition-duration: 300ms;
+}
+
+#panel.macwidgets-translucent:overview,
+#panel.macwidgets-translucent.login-screen,
+#panel.macwidgets-translucent.unlock-screen {
+  background-color: transparent;
+}
+
+/* Glass dock. The extension blurs whatever is behind the dock (frosted glass); this adds a
+   faint white tint that is brighter at the top, like light catching glass, a clear rim and a
+   1px inner glint. The .shrink selector outranks Ubuntu Dock's compact-mode rule.
+   Needs dash-to-dock transparency-mode DEFAULT, otherwise the dock writes its own inline
+   background-color over this. */
+.macwidgets-mirror #dashtodockContainer.bottom #dash .dash-background,
+.macwidgets-mirror #dashtodockContainer.bottom.shrink #dash .dash-background {
+  background-gradient-direction: vertical;
+  background-gradient-start: rgba(255, 255, 255, 0.17);
+  background-gradient-end: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  border-radius: 20px;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.55);
+}
+
+.macwidgets-mirror #dashtodockContainer.bottom #dash .dash-separator {
+  background-color: rgba(255, 255, 255, 0.20);
+}

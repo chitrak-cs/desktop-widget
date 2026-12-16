@@ -1,0 +1,7 @@
+{
+  "uuid": "macwidgets-topbar@local",
+  "name": "Translucent Top Bar (macwidgets)",
+  "description": "Translucent top bar and frosted-glass dock for the macwidgets desktop look.",
+  "shell-version": ["46"],
+  "version": 1
+}
