@@ -19,7 +19,7 @@ RADIUS = 22   # macOS widget corner radius
 
 DEFAULT_CONFIG = {
     # Order = default layout: two-column blocks filled top to bottom, smalls side by side.
-    "widgets": ["clock", "calendar", "nowplaying", "system", "weather", "claude",
+    "widgets": ["clock", "calendar", "nowplaying", "pairplay", "system", "weather", "claude",
                 "netspeed", "devports", "visualizer", "todo", "screentime", "github"],
     "appearance": "auto",          # auto (follow GNOME dark style) | light | dark
     "finish": "mirror",            # mirror (glossy, chrome edge) | glass (plain frosted)

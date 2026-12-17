@@ -15,6 +15,7 @@ from .github import GitHubWidget
 from .glass import pil_to_surface
 from .netspeed import NetSpeedWidget
 from .nowplaying import NowPlayingWidget
+from .pairplay import PairPlayWidget
 from .screentime import ScreenTimeWidget
 from .system import SystemWidget
 from .todo import TodoWidget
@@ -23,7 +24,7 @@ from .weather import WeatherWidget
 
 REGISTRY = {cls.key: cls for cls in (ClockWidget, CalendarWidget, WeatherWidget, NowPlayingWidget, SystemWidget, ClaudeWidget,
                                        GitHubWidget, VisualizerWidget, TodoWidget, ScreenTimeWidget,
-                                       NetSpeedWidget, DevPortsWidget)}
+                                       NetSpeedWidget, DevPortsWidget, PairPlayWidget)}
 
 
 class WidgetsApp(Gtk.Application):

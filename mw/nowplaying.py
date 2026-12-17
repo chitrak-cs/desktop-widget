@@ -21,6 +21,7 @@ MPRIS_PREFIX = "org.mpris.MediaPlayer2."
 MPRIS_PATH = "/org/mpris/MediaPlayer2"
 PROPS = "org.freedesktop.DBus.Properties"
 PLAYER = "org.mpris.MediaPlayer2.Player"
+ART = 58   # album art size on the small card
 
 
 def _fmt(us):
@@ -31,7 +32,7 @@ def _fmt(us):
 class NowPlayingWidget(GlassWidget):
     key = "nowplaying"
     title = "Now Playing"
-    cols = 2
+    cols = 1
     interval_ms = 1000
 
     def setup(self):
@@ -127,7 +128,7 @@ class NowPlayingWidget(GlassWidget):
             else:
                 raise ValueError(url)
             img = img.convert("RGB")
-            thumb = ImageOps.fit(img, (96, 96), Image.LANCZOS)
+            thumb = ImageOps.fit(img, (ART, ART), Image.LANCZOS)
             bg = ImageOps.fit(img, (self.cw, self.ch), Image.LANCZOS).filter(ImageFilter.GaussianBlur(26))
             bg = ImageEnhance.Brightness(ImageEnhance.Color(bg).enhance(1.3)).enhance(0.55)
             GLib.idle_add(self._art_ready, url, (thumb, bg))
@@ -168,53 +169,54 @@ class NowPlayingWidget(GlassWidget):
         fg, fg2, fg3 = ((1, 1, 1, 0.97), (1, 1, 1, 0.72), (1, 1, 1, 0.5)) if art else (t.fg, t.fg2, t.fg3)
 
         if not p:
-            self._placeholder_art(cr, 16, (h - 72) / 2, 72)
-            text(cr, "Not Playing", 104, h / 2 - 22, 15, fg, weight=700)
-            text(cr, "Play something in Spotify, a browser\nor any media app", 104, h / 2, 11.5, fg2, weight=500)
+            self._placeholder_art(cr, (w - 56) / 2, 26, 56)
+            text(cr, "Not Playing", w / 2, 96, 14, fg, weight=700, align="center")
+            text(cr, "Play a song in Spotify", w / 2, 118, 10.5, fg2, weight=500, align="center")
+            text(cr, "or a browser", w / 2, 133, 10.5, fg2, weight=500, align="center")
             return
 
-        ax, ay, size = 16, 16, 96
+        ax = ay = 14
         if art:
             cr.save()
-            rounded_rect(cr, ax, ay, size, size, 12)
+            rounded_rect(cr, ax, ay, ART, ART, 10)
             cr.clip()
             cr.set_source_surface(art[0], ax, ay)
             cr.paint()
             cr.restore()
         else:
-            self._placeholder_art(cr, ax, ay, size)
+            self._placeholder_art(cr, ax, ay, ART)
 
-        tx = ax + size + 14
-        tw = w - tx - 16
-        text(cr, p["title"], tx, 19, 14.5, fg, weight=700, max_width=tw)
-        text(cr, p["artist"] or " ", tx, 39, 12.5, fg2, weight=500, max_width=tw)
-        text(cr, p["identity"].upper(), tx, 59, 9.5, fg3, weight=700, max_width=tw)
-
-        cy = 92
         playing = p["status"] == "Playing"
-        for frac, kind, method in ((0.18, "prev", "Previous"), (0.5, "pause" if playing else "play", "PlayPause"),
-                                   (0.82, "next", "Next")):
-            bx = tx + tw * frac
-            if method == "PlayPause":
-                cr.set_source_rgba(*fg)
-                cr.arc(bx, cy, 17, 0, 6.2832)
-                cr.fill()
-                glyph_color = (0, 0, 0, 0.85) if (art or t.dark) else (1, 1, 1, 0.95)
-                media_glyph(cr, kind, bx + (2 if kind == "play" else 0), cy, 17, glyph_color)
-            else:
-                media_glyph(cr, kind, bx, cy, 20, fg)
-            self.add_hotspot(bx - 20, cy - 20, 40, 40, lambda m=method: self._command(m))
+        # Big play/pause beside the art, like the small macOS Music widget.
+        bx, by = w - 14 - 20, ay + ART / 2
+        cr.set_source_rgba(*fg)
+        cr.arc(bx, by, 19, 0, 6.2832)
+        cr.fill()
+        glyph_color = (0, 0, 0, 0.85) if (art or t.dark) else (1, 1, 1, 0.95)
+        kind = "pause" if playing else "play"
+        media_glyph(cr, kind, bx + (2 if kind == "play" else 0), by, 18, glyph_color)
+        self.add_hotspot(bx - 22, by - 22, 44, 44, lambda: self._command("PlayPause"))
+
+        tw = w - 28
+        text(cr, p["title"], 14, ay + ART + 10, 13.5, fg, weight=700, max_width=tw)
+        text(cr, p["artist"] or p["identity"], 14, ay + ART + 29, 11.5, fg2, weight=500, max_width=tw)
 
         length = p["length"]
         pos = p["position"] + ((time.monotonic() - p["polled"]) * 1e6 if playing else 0)
         pos = min(pos, length) if length else pos
-        x0, x1, py = 16, w - 16, 131
-        rounded_rect(cr, x0, py, x1 - x0, 4, 2)
+        x0, x1, py = 14, w - 14, 128
+        rounded_rect(cr, x0, py, x1 - x0, 3, 1.5)
         cr.set_source_rgba(*fg[:3], 0.22)
         cr.fill()
         if length:
-            rounded_rect(cr, x0, py, max(4, (x1 - x0) * pos / length), 4, 2)
+            rounded_rect(cr, x0, py, max(3, (x1 - x0) * pos / length), 3, 1.5)
             cr.set_source_rgba(*fg[:3], 0.9)
             cr.fill()
-            text(cr, _fmt(pos), x0, py + 10, 10, fg2, weight=600)
-            text(cr, "-" + _fmt(length - pos), x1, py + 10, 10, fg2, weight=600, align="right")
+
+        cy = 149   # bottom row: skip back, elapsed / remaining, skip forward
+        for bx, kind, method in ((24, "prev", "Previous"), (w - 24, "next", "Next")):
+            media_glyph(cr, kind, bx, cy, 15, fg)
+            self.add_hotspot(bx - 16, cy - 14, 32, 28, lambda m=method: self._command(m))
+        if length:
+            text(cr, f"{_fmt(pos)}  ·  -{_fmt(length - pos)}", w / 2, cy, 9.5, fg2, weight=600,
+                 align="center", anchor="middle")
