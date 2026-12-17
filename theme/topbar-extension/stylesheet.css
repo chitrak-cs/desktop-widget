@@ -113,3 +113,88 @@
   border: none;
   border-image: url("glass/dialog.png") 28;
 }
+
+/* ---------------------------------------------------------------------------
+   Quick Settings (top-right menu): the widgets' mirror finish.
+   The panel is a 9-slice glass frame (glass/menu.png). Tiles and buttons keep
+   their own color and get glass/sheen*.png laid over it (gloss, streaks, darker
+   foot), so "on" tiles turn glossy blue. A thin border and a 1px top highlight
+   stand in for the chrome edge, since a frame image would bend on the split
+   name | arrow tiles.
+   ------------------------------------------------------------------------- */
+
+.popup-menu-content.quick-settings {
+  background-color: transparent;
+  border: none;
+  border-image: url("glass/menu.png") 24;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.50);
+}
+
+/* Tiles: Wi-Fi, Bluetooth, Dock... (the name part and the › arrow part) */
+.quick-settings .quick-toggle,
+.quick-settings .quick-menu-toggle .quick-toggle-arrow {
+  background-color: rgba(255, 255, 255, 0.08);
+  background-image: url("glass/sheen.png");
+  background-size: cover;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+.quick-settings .quick-toggle:hover,
+.quick-settings .quick-menu-toggle .quick-toggle-arrow:hover {
+  background-color: rgba(255, 255, 255, 0.14);
+}
+.quick-settings .quick-toggle:checked,
+.quick-settings .quick-menu-toggle .quick-toggle-arrow:checked {
+  background-color: #0073E5;   /* Yaru blue accent */
+  border-color: rgba(255, 255, 255, 0.30);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.quick-settings .quick-toggle:checked:hover,
+.quick-settings .quick-menu-toggle .quick-toggle-arrow:checked:hover {
+  background-color: #1a83ec;
+}
+/* split tiles: one divider line between the name and the arrow, not two */
+.quick-settings .quick-menu-toggle .quick-toggle:ltr {
+  border-right-width: 0;
+}
+.quick-settings .quick-menu-toggle .quick-toggle:ltr:last-child {
+  border-right-width: 1px;
+}
+.quick-settings .quick-menu-toggle .quick-toggle-arrow:ltr {
+  border-left-color: rgba(255, 255, 255, 0.22);
+}
+
+/* Round buttons along the top (screenshot, settings, lock, power) */
+.quick-settings .icon-button {
+  background-color: rgba(255, 255, 255, 0.08);
+  background-image: url("glass/sheen-round.png");
+  background-size: cover;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+.quick-settings .icon-button:hover {
+  background-color: rgba(255, 255, 255, 0.15);
+}
+
+/* Menus that open under a tile (Wi-Fi networks, Dock modes...) */
+.quick-settings .quick-toggle-menu {
+  background-color: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+
+/* Every top-bar dropdown (date & calendar, Removable Drive Menu, other extensions'
+   indicators) gets the same glass panel as Quick Settings. */
+.popup-menu.panel-menu .popup-menu-content {
+  background-color: transparent;
+  border: none;
+  border-image: url("glass/menu.png") 24;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.50);
+}
+.popup-menu.panel-menu .popup-menu-item:hover,
+.popup-menu.panel-menu .popup-menu-item:focus {
+  background-color: rgba(255, 255, 255, 0.10);
+}
+.popup-menu.panel-menu .popup-separator-menu-item .popup-separator-menu-item-separator {
+  background-color: rgba(255, 255, 255, 0.12);
+}

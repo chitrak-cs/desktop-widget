@@ -24,6 +24,14 @@ SURFACES = {
     "section":      (160, 100, 16, (1, 1, 1, 0.07), 0.13, 0.50),   # search result groups
     "tile":         (120, 120, 20, (1, 1, 1, 0.12), 0.15, 0.55),   # app grid hover, folders
     "dialog":       (240, 200, 28, (0.11, 0.11, 0.13, 0.80), 0.13, 0.55),   # open app folder
+    "menu":         (240, 240, 24, (0.10, 0.10, 0.12, 0.90), 0.13, 0.60),   # Quick Settings panel
+}
+
+# Overlays with only the gloss, streaks and foot: no tint, no edge. Laid over a
+# surface's own color (background-size: cover), so an "on" tile turns glossy blue.
+SHEENS = {
+    "sheen":  (240, 60, 0.20),    # Quick Settings tiles (pills)
+    "sheen-round": (60, 60, 0.22),   # round icon buttons
 }
 
 
@@ -36,15 +44,8 @@ def rounded(cr, x, y, w, h, r):
     cr.close_path()
 
 
-def draw(w, h, r, tint, gloss_alpha, edge_alpha):
-    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
-    cr = cairo.Context(surface)
-    rounded(cr, 0, 0, w, h, r)
-    cr.save()
-    cr.clip()
-    cr.set_source_rgba(*tint)
-    cr.paint()
-    # same layers and stops as GlassWidget._draw_mirror in mw/base.py
+def layers(cr, w, h, gloss_alpha):
+    """The widgets' mirror layers: top gloss, two "/" streaks, darker foot."""
     gloss = cairo.LinearGradient(0, 0, 0, h * 0.55)
     gloss.add_color_stop_rgba(0, 1, 1, 1, gloss_alpha)
     gloss.add_color_stop_rgba(1, 1, 1, 1, 0)
@@ -60,6 +61,23 @@ def draw(w, h, r, tint, gloss_alpha, edge_alpha):
     foot.add_color_stop_rgba(1, 0, 0, 0, 0.18)
     cr.set_source(foot)
     cr.paint()
+
+
+def sheen(w, h, gloss_alpha):
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+    layers(cairo.Context(surface), w, h, gloss_alpha)
+    return surface
+
+
+def draw(w, h, r, tint, gloss_alpha, edge_alpha):
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+    cr = cairo.Context(surface)
+    rounded(cr, 0, 0, w, h, r)
+    cr.save()
+    cr.clip()
+    cr.set_source_rgba(*tint)
+    cr.paint()
+    layers(cr, w, h, gloss_alpha)   # same as GlassWidget._draw_mirror in mw/base.py
     cr.restore()
     # chrome edge: lit at the top-left, a second glint bottom-right (mw/base.py render)
     edge = cairo.LinearGradient(0, 0, w, h)
@@ -80,6 +98,10 @@ def main():
         path = os.path.join(OUT, f"{name}.png")
         draw(w, h, r, tint, gloss, edge).write_to_png(path)
         print(f"{path}  {w}x{h}  slice {r}")
+    for name, (w, h, gloss) in SHEENS.items():
+        path = os.path.join(OUT, f"{name}.png")
+        sheen(w, h, gloss).write_to_png(path)
+        print(f"{path}  {w}x{h}  overlay")
 
 
 if __name__ == "__main__":

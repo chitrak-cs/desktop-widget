@@ -51,10 +51,10 @@ Docker containers are named too.
 
 `theme/apply_mac_look.sh` gives GNOME a matching look:
 
-- **Wallpaper:** a generated pixel-art one (a gamepad in code braces and a game HUD), drawn at your exact screen size so the pixels stay crisp.
+- **Wallpaper:** "Liquid Glass", glossy ribbons over glowing color, made so the frosted widgets pick up color behind them. For a darker take: `python3 theme/make_wallpaper_liquid.py --mood midnight`. Or run with `WALLPAPER=arcade` for the pixel-art one (a gamepad in code braces and a game HUD). Both are drawn at your exact screen size.
 - **Glass dock:** a floating dock with a **real frosted-glass blur** behind it, done with GNOME's own `Shell.BlurEffect` in a small bundled extension. It floats over your windows without taking screen space. A **Dock** tile in Quick Settings (the top-right menu) hides or shows it; its arrow switches between *Always shown* and *Auto-hide*.
 - **Mission Control overview:** press **Super** and the desktop blurs away behind your windows. The search bar, window titles and app grid get the same mirror-glass finish as the widgets.
-- **Top bar:** translucent.
+- **Top bar:** translucent, and the **Quick Settings** menu (top right) gets the same mirror-glass finish.
 - **Colors:** the blue accent on Yaru, plus the weekday in the clock.
 
 Every setting it changes is backed up first. `theme/restore_look.sh` puts everything back.
@@ -158,8 +158,9 @@ mw/                      the widgets
 theme/
   apply_mac_look.sh      apply the desktop theme (backs up first)
   restore_look.sh        undo it
+  make_wallpaper_liquid.py   "Liquid Glass" wallpaper generator (default)
   make_wallpaper_arcade.py   pixel-art wallpaper generator
-  make_glass_assets.py   draws the mirror-glass images the overview uses
+  make_glass_assets.py   draws the mirror-glass images (overview, Quick Settings)
   topbar-extension/      GNOME Shell extension: top bar, glass dock, overview
 install.sh / uninstall.sh
 ```

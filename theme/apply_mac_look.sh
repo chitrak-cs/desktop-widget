@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Give Ubuntu 24.04 (GNOME 46) a macOS-inspired look, using only what ships with Ubuntu:
-#   - generated retro / brutalist "coder x gamer" wallpaper, drawn at your screen size
+#   - generated "Liquid Glass" wallpaper (or WALLPAPER=arcade for pixel art), at your screen size
 #   - floating, centered dock over your windows at the bottom, with a frosted-glass finish
 #   - blue accent (macOS default) on Yaru, weekday in the top-bar clock
 #   - translucent top bar + glass dock (small bundled GNOME Shell extension)
@@ -44,7 +44,9 @@ echo "Backed up current settings -> $snapshot"
 # 2. Wallpaper --------------------------------------------------------------------------
 echo "Generating wallpaper..."
 SIZE="$(xdpyinfo 2>/dev/null | awk '/dimensions/{print $2; exit}')"   # draw at native size: crisp pixels
-WALL="$(python3 "$HERE/make_wallpaper_arcade.py" "$WALL_DIR/macwidgets-arcade.png" --size "${SIZE:-1920x1080}")"
+# WALLPAPER=liquid (default: glossy ribbons, made for the glass widgets) or arcade (pixel art)
+STYLE="${WALLPAPER:-liquid}"
+WALL="$(python3 "$HERE/make_wallpaper_$STYLE.py" "$WALL_DIR/macwidgets-$STYLE.png" --size "${SIZE:-1920x1080}")"
 gsettings set $BG picture-uri "file://$WALL"
 gsettings set $BG picture-uri-dark "file://$WALL"
 gsettings set $BG picture-options 'zoom'
