@@ -1,6 +1,7 @@
 """Music visualizer: live spectrum bars of whatever your speakers are playing.
 
-Audio comes from the PipeWire monitor of the default output (pw-record), only while a
+Audio comes from the PipeWire monitor of the output the music app plays on (pw-record;
+PairPlay may have sent it somewhere other than the default), only while a
 media player reports "Playing", so GNOME's recording indicator shows only then. Samples
 stay in memory and are turned into bar heights immediately; nothing is stored.
 """
@@ -79,16 +80,18 @@ def spectrum_levels(samples, fft=FFT(N), edges=_band_edges()):
 
 
 class Capture(threading.Thread):
-    def __init__(self, sink):
+    def __init__(self, sink, target=None):
         super().__init__(daemon=True)
+        self.target = target                  # sink node.name to listen to; None = default output
         self.sink = sink                      # deque the UI drains, one frame per tick
         self.proc = None
         self.running = True
 
     def run(self):
         try:
+            target = ["--target", self.target] if self.target else []
             self.proc = subprocess.Popen(
-                ["pw-record", "-P", '{ stream.capture.sink=true node.description="Desktop widgets visualizer" }',
+                ["pw-record", *target, "-P", '{ stream.capture.sink=true node.description="Desktop widgets visualizer" }',
                  "--format=s16", "--rate", str(RATE), "--channels=1", "--latency=32ms", "-"],
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         except FileNotFoundError:
@@ -145,14 +148,30 @@ class VisualizerWidget(GlassWidget):
         return next((p for p in music if p["status"] == "Playing"), None) \
             or (np.player if np.player in music else None)
 
+    def _music_sink(self, player):
+        """node.name of the output the player's audio goes to, from PairPlay's last poll."""
+        pp = next((w for w in self.ctx.widgets if w.key == "pairplay"), None)
+        if not pp or not player:
+            return None
+        ident = (player.get("identity") or player.get("name") or "").lower().split()
+        word = ident[0] if ident else ""
+        stream = next((s for s in pp.streams if word and (word in s["app"].lower()
+                       or s["app"].lower().split()[0] in word)), None)
+        out = stream and next((o for o in pp.outputs if o["id"] == stream["sink"]), None)
+        return out["name"] if out else None
+
     def tick(self):
         player = self._player()
         playing = bool(player and player["status"] == "Playing")
         now = time.monotonic()
         if playing:
             self.last_playing = now
+            target = self._music_sink(player)
+            if self.capture and self.capture.is_alive() and target != self.capture.target:
+                self.capture.stop()               # music moved to another output: follow it
+                self.capture = None
             if not self.capture or not self.capture.is_alive():
-                self.capture = Capture(self.frames)
+                self.capture = Capture(self.frames, target)
                 self.capture.start()
                 self.listen_since = now
         elif self.capture and now - self.last_playing > 3:   # paused for 3 s: stop listening

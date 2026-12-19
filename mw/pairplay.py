@@ -71,13 +71,14 @@ def read_graph():
                                 "app": props.get("application.name") or props.get("node.name") or "App",
                                 "running": info.get("state") == "running", "sink": None}
         elif o.get("type") == "PipeWire:Interface:Link":
-            links[info.get("output-node-id")] = info.get("input-node-id")
+            # One app can feed several nodes (a speaker plus a recorder), so keep them all.
+            links.setdefault(info.get("output-node-id"), set()).add(info.get("input-node-id"))
         elif o.get("type") == "PipeWire:Interface:Metadata" and props.get("metadata.name") == "default":
             for m in o.get("metadata") or []:
                 if m.get("key") == "default.audio.sink":
                     default = (m.get("value") or {}).get("name")
     for s in streams.values():
-        s["sink"] = links.get(s["id"]) if links.get(s["id"]) in sinks else None
+        s["sink"] = next((n for n in links.get(s["id"], ()) if n in sinks), None)
     # Hide silent leftovers (a paused tab keeps its stream) unless they're the only thing there.
     live = [s for s in streams.values() if s["sink"]]
     return list(sinks.values()), live, default
