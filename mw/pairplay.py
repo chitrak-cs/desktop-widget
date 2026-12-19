@@ -84,6 +84,23 @@ def read_graph():
     return list(sinks.values()), live, default
 
 
+def output_for(ctx, player):
+    """The PairPlay output {id, name, label} a media player's sound goes to, or None.
+
+    MPRIS players and PipeWire streams name the app the same way in their first word
+    ("Spotify" / "spotify", "Google Chrome" / "Google Chrome"), so that's the match."""
+    pp = next((w for w in ctx.widgets if w.key == "pairplay"), None)
+    if not pp or not player:
+        return None
+    ident = (player.get("identity") or player.get("name") or "").lower().split()
+    word = ident[0] if ident else ""
+    if not word:
+        return None
+    stream = next((s for s in pp.streams
+                   if word in s["app"].lower() or s["app"].lower().split()[0] in word), None)
+    return stream and next((o for o in pp.outputs if o["id"] == stream["sink"]), None)
+
+
 class PairPlayWidget(GlassWidget):
     key = "pairplay"
     title = "PairPlay"

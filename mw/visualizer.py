@@ -16,6 +16,7 @@ import cairo
 
 from .base import GlassWidget
 from .draw import hex_rgb, rounded_rect, text
+from .pairplay import output_for
 
 RATE, N, BARS = 16000, 512, 24
 F_LO, F_HI = 50.0, 7000.0
@@ -127,7 +128,7 @@ def is_music(player):
 class VisualizerWidget(GlassWidget):
     key = "visualizer"
     title = "Visualizer"
-    cols = 2
+    cols = 1
     interval_ms = 33
 
     def setup(self):
@@ -150,14 +151,7 @@ class VisualizerWidget(GlassWidget):
 
     def _music_sink(self, player):
         """node.name of the output the player's audio goes to, from PairPlay's last poll."""
-        pp = next((w for w in self.ctx.widgets if w.key == "pairplay"), None)
-        if not pp or not player:
-            return None
-        ident = (player.get("identity") or player.get("name") or "").lower().split()
-        word = ident[0] if ident else ""
-        stream = next((s for s in pp.streams if word and (word in s["app"].lower()
-                       or s["app"].lower().split()[0] in word)), None)
-        out = stream and next((o for o in pp.outputs if o["id"] == stream["sink"]), None)
+        out = output_for(self.ctx, player)
         return out["name"] if out else None
 
     def tick(self):
@@ -216,7 +210,8 @@ class VisualizerWidget(GlassWidget):
             text(cr, "♪  " + label, 16, 13, 11.5, t.fg2, weight=600, max_width=w - 32)
         else:
             text(cr, "Visualizer", 16, 13, 12, t.fg2, weight=700)
-            text(cr, "Play some music", w - 16, 13, 11.5, t.fg3, weight=500, align="right")
+            if w > 250:
+                text(cr, "Play some music", w - 16, 13, 11.5, t.fg3, weight=500, align="right")
 
         if getattr(self, "remote", False):
             text(cr, "Playing on another device", w / 2, h / 2 - 14, 11.5, t.fg3, weight=500,
@@ -225,13 +220,17 @@ class VisualizerWidget(GlassWidget):
         grad = cairo.LinearGradient(16, 0, w - 16, 0)
         for k, c in enumerate(COLORS):
             grad.add_color_stop_rgba(k / (len(COLORS) - 1), *c)
-        slot = (w - 32) / BARS
+        # On a one-tile card, merge neighbouring bands so the bars stay chunky.
+        group = 2 if w < 250 else 1
+        levels = [max(self.levels[i:i + group]) for i in range(0, BARS, group)]
+        peaks = [max(self.peaks[i:i + group]) for i in range(0, BARS, group)]
+        slot = (w - 32) / len(levels)
         bar_w = slot * 0.62
         base = h * 0.66
         up_max, down_max = base - 38, h - base - 12
 
         def bars(scale, min_h):
-            for i, v in enumerate(self.levels):
+            for i, v in enumerate(levels):
                 x = 16 + i * slot + (slot - bar_w) / 2
                 bh = max(min_h, v * scale)
                 yield x, bh
@@ -253,7 +252,7 @@ class VisualizerWidget(GlassWidget):
         cr.mask(fade)
 
         cr.set_source_rgba(*t.fg[:3], 0.75)      # falling peak caps
-        for i, p in enumerate(self.peaks):
+        for i, p in enumerate(peaks):
             if p > 0.02:
                 x = 16 + i * slot + (slot - bar_w) / 2
                 rounded_rect(cr, x, base - p * up_max - 5, bar_w, 2.5, 1.2)
