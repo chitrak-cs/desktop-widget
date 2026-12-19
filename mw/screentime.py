@@ -1,11 +1,15 @@
 """Screen Time: how long you've used each app today, macOS-style.
 
-Every 5 s it notes the focused app, unless you've been idle for 2+ minutes (GNOME's
-idle monitor), and adds 5 s to that app and the current hour. Data stays on this
-machine: ~/.local/share/macwidgets/screentime/YYYY-MM-DD.json, one small file per day.
+Every 5 s it adds the time since the last sample to the focused app and the current hour.
+It doesn't count while the screen is locked, or once you've been idle for 2+ minutes,
+unless an app is keeping the screen awake (a video playing). When you go idle, the
+minutes you were already away are taken back off. Data stays on this machine:
+~/.local/share/macwidgets/screentime/YYYY-MM-DD.json, one small file per day.
 """
+import collections
 import json
 import os
+import shlex
 import time
 
 from gi.repository import Gdk, Gio, GLib, Gtk, Wnck
@@ -15,6 +19,9 @@ from .draw import hex_rgb, rounded_rect, text
 
 SAMPLE_S = 5
 IDLE_LIMIT_MS = 120_000
+INHIBIT_IDLE = 8          # GNOME SessionManager flag: "don't go idle" (video players set it)
+# Trailing words that only make a name long: "Brave Web Browser" -> "Brave".
+NAME_TAILS = (" web browser", " browser", " media player", " remote desktop client", " desktop")
 DATA_DIR = os.path.join(GLib.get_user_data_dir(), "macwidgets", "screentime")
 APP_COLORS = [hex_rgb(c) for c in ("#0A84FF", "#5AC8FA", "#FF9F0A")]
 
@@ -36,12 +43,17 @@ class ScreenTimeWidget(GlassWidget):
         os.makedirs(DATA_DIR, exist_ok=True)
         self.screen = Wnck.Screen.get_default()
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-        self._apps_by_wmclass = None
-        self._app_cache = {}            # (WM instance, WM class) -> (key, name, icon)
+        self._index = None              # lookup tables over every installed .desktop entry
+        self._index_at = 0.0
+        self._app_cache = {}            # (WM instance, WM class, pid) -> (key, name, icon)
+        self._recent = collections.deque(maxlen=IDLE_LIMIT_MS // 1000 // SAMPLE_S + 4)
+        self._last_sample = None        # monotonic time of the last sample
+        self._was_idle = False
         self._icons = {}
         self._day = None
         self._dirty_since = 0.0
         self._load_today()
+        self._build_index()
 
     # ------------------------------------------------------------ storage
     def _path(self, day):
@@ -57,6 +69,7 @@ class ScreenTimeWidget(GlassWidget):
         self.data.setdefault("apps", {})
         self.data.setdefault("hours", {})
         self.data.setdefault("names", {})
+        self._merge_aliases()
 
     def _save(self):
         tmp = self._path(self._day) + ".tmp"
@@ -70,68 +83,189 @@ class ScreenTimeWidget(GlassWidget):
             self._save()
 
     # ------------------------------------------------------------ sampling
-    def _idle_ms(self):
+    def _dbus(self, name, path, iface, method, args, reply, default):
         try:
-            return self.bus.call_sync("org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core",
-                                      "org.gnome.Mutter.IdleMonitor", "GetIdletime", None,
-                                      GLib.VariantType("(t)"), Gio.DBusCallFlags.NONE, 300, None).unpack()[0]
+            return self.bus.call_sync(name, path, iface, method, args, GLib.VariantType(reply),
+                                      Gio.DBusCallFlags.NONE, 300, None).unpack()[0]
         except GLib.Error:
-            return 0
+            return default
+
+    def _idle_ms(self):
+        return self._dbus("org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core",
+                          "org.gnome.Mutter.IdleMonitor", "GetIdletime", None, "(t)", 0)
+
+    def _locked(self):
+        return self._dbus("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver", "org.gnome.ScreenSaver",
+                          "GetActive", None, "(b)", False)
+
+    def _kept_awake(self):
+        """True while an app inhibits idle, e.g. a video playing in VLC or a browser."""
+        return self._dbus("org.gnome.SessionManager", "/org/gnome/SessionManager",
+                          "org.gnome.SessionManager", "IsInhibited",
+                          GLib.Variant("(u)", (INHIBIT_IDLE,)), "(b)", False)
+
+    # ------------------------------------------------------------ app lookup
+    def _build_index(self):
+        """Every way a window can point at its .desktop entry: StartupWMClass, the file name
+        (whole, or its last dotted part, so "Evince" finds org.gnome.Evince.desktop), and
+        the program the entry runs (so a ChatGPT window finds chatgpt.desktop)."""
+        wmclass, ids, tails, execs = {}, {}, {}, {}
+        hidden_wm = []
+        for info in Gio.AppInfo.get_all():
+            if not isinstance(info, Gio.DesktopAppInfo):
+                continue
+            hidden = info.get_nodisplay()
+            app_id = (info.get_id() or "")[:-len(".desktop")].lower()
+            wm = (info.get_startup_wm_class() or "").lower()
+            if wm and (wm not in wmclass or not hidden):
+                wmclass[wm] = info
+            if wm and hidden:
+                hidden_wm.append((info.get_id(), wm))
+            for table, k in ((ids, app_id), (tails, app_id.rsplit(".", 1)[-1]),
+                             (tails, app_id.split("_", 1)[0])):     # snaps: spotify_spotify
+                if k and (k not in table or not hidden):              # prefer entries shown in menus
+                    table[k] = info
+            try:
+                argv = shlex.split(info.get_commandline() or "")
+            except ValueError:
+                argv = []
+            if argv and os.path.basename(argv[0]) not in ("env", "flatpak", "snap", "sh", "bash"):
+                k = os.path.basename(argv[0]).lower()
+                if k not in execs or not hidden:
+                    execs[k] = info
+        self._index = (wmclass, ids, tails, execs)
+        self._index_at = time.monotonic()
+        # Hidden twins of a visible entry (com.google.Chrome vs google-chrome) were used as
+        # keys before; fold their time into the visible one so an app never shows up twice.
+        self._aliases = {hid: wmclass[wm].get_id() for hid, wm in hidden_wm
+                         if wmclass[wm].get_id() != hid}
+        self._merge_aliases()
+
+    def _merge_aliases(self):
+        for old, new in getattr(self, "_aliases", {}).items():
+            if old not in self.data["apps"]:
+                continue
+            self.data["apps"][new] = self.data["apps"].get(new, 0) + self.data["apps"].pop(old)
+            for per_hour in self.data["hours"].values():
+                if old in per_hour:
+                    per_hour[new] = per_hour.get(new, 0) + per_hour.pop(old)
+            name = self.data["names"].pop(old, None)
+            self.data["names"].setdefault(new, name or [new, ""])
+            self._mark_dirty()
+
+    def _find_info(self, instance, group, pid):
+        wmclass, ids, tails, execs = self._index
+        names = []
+        for raw in (instance, group):
+            raw = raw.strip()
+            if raw:
+                names += [raw.lower(), raw.split()[0].lower()]   # "chatgpt (/home/…)" -> "chatgpt"
+        for table in (wmclass, ids, tails):
+            for n in names:
+                if n in table:
+                    return table[n]
+        exe = ""
+        try:
+            exe = os.path.basename(os.readlink(f"/proc/{pid}/exe")).lower() if pid else ""
+        except OSError:
+            pass
+        for n in [exe] + names:
+            if n and n in execs:
+                return execs[n]
+        return None
+
+    @staticmethod
+    def _short(name):
+        low = name.lower()
+        for tail in NAME_TAILS:
+            if low.endswith(tail) and len(name) > len(tail) + 2:
+                return name[:-len(tail)]
+        return name
 
     def _app_for(self, win):
-        """WM_CLASS -> (stable key, display name, icon string) via the app's .desktop entry."""
+        """Window -> (stable key, display name, icon string) via the app's .desktop entry."""
         group = win.get_class_group_name() or ""
         instance = win.get_class_instance_name() or ""
-        if self._apps_by_wmclass is None:
-            self._apps_by_wmclass = {}
-            for info in Gio.AppInfo.get_all():
-                wm = info.get_startup_wm_class() if isinstance(info, Gio.DesktopAppInfo) else None
-                if wm:
-                    self._apps_by_wmclass[wm.lower()] = info
-        cache_key = (instance, group)
+        pid = win.get_pid()
+        cache_key = (instance, group, pid)
         hit = self._app_cache.get(cache_key)
         if hit:
             return hit
-        info = None
-        for candidate in (instance, group):
-            if not candidate:
-                continue
-            info = self._apps_by_wmclass.get(candidate.lower())
-            for name in (candidate, candidate.lower()):
-                if not info:
-                    try:   # PyGObject raises (not None) when there's no such .desktop file
-                        info = Gio.DesktopAppInfo.new(f"{name}.desktop")
-                    except TypeError:
-                        info = None
-            if info:
-                break
-        key = (info.get_id() if info else None) or group or instance or "Unknown"
-        name = info.get_display_name() if info else (group or instance or "Unknown")
+        if self._index is None:
+            self._build_index()
+        info = self._find_info(instance, group, pid)
+        if info is None and time.monotonic() - self._index_at > 60:
+            self._build_index()                     # maybe installed since we last looked
+            info = self._find_info(instance, group, pid)
+        fallback = (group or instance or "Unknown").strip().split(" (")[0]
+        key = (info.get_id() if info else None) or fallback
+        name = self._short(info.get_display_name() if info else fallback.title())
         icon = info.get_icon().to_string() if info and info.get_icon() else ""
-        self._app_cache[cache_key] = (key, name, icon)   # one lookup per app, not one every sample
+        if len(self._app_cache) > 200:
+            self._app_cache.clear()
+        if info:                                    # a miss is retried, a hit is kept
+            self._app_cache[cache_key] = (key, name, icon)
         return key, name, icon
+
+    # ------------------------------------------------------------ counting
+    def _add(self, key, hour, secs):
+        self.data["apps"][key] = self.data["apps"].get(key, 0) + secs
+        per_hour = self.data["hours"].setdefault(hour, {})
+        per_hour[key] = per_hour.get(key, 0) + secs
+
+    def _take_back(self, seconds_away):
+        """You've just gone idle: the last `seconds_away` were counted while nobody was there."""
+        cutoff = time.monotonic() - seconds_away
+        while self._recent and self._recent[-1][0] > cutoff:
+            _, day, key, hour, secs = self._recent.pop()
+            if day == self._day:
+                self._add(key, hour, -secs)
+                if self.data["apps"].get(key, 0) <= 0:
+                    self.data["apps"].pop(key, None)
+                if self.data["hours"].get(hour, {}).get(key, 1) <= 0:
+                    self.data["hours"][hour].pop(key, None)
+        self._mark_dirty()
+
+    def _mark_dirty(self):
+        now = time.monotonic()
+        if not self._dirty_since:
+            self._dirty_since = now
+        elif now - self._dirty_since > 60:            # write at most once a minute
+            self._save()
 
     def tick(self):
         if time.strftime("%Y-%m-%d") != self._day:   # midnight: close out yesterday
             self._save()
             self._load_today()
-        if self._idle_ms() > IDLE_LIMIT_MS:
+        now = time.monotonic()
+        # Real time since the last sample (timers run late under load), capped so a
+        # suspend or a stall can never add more than two samples' worth.
+        elapsed = min(now - self._last_sample, 2 * SAMPLE_S) if self._last_sample else SAMPLE_S
+        self._last_sample = now
+
+        if self._locked():
+            self._recent.clear()
             return False
+        idle = self._idle_ms()
+        if idle > IDLE_LIMIT_MS and not self._kept_awake():
+            if not self._was_idle:
+                self._was_idle = True
+                self._take_back(idle / 1000)
+                return True
+            return False
+        self._was_idle = False
+
         self.screen.force_update()
         win = self.screen.get_active_window()
         if win is None or win.is_skip_tasklist() or win.get_window_type() != Wnck.WindowType.NORMAL:
             return False                              # desktop, widgets, panels: not app time
         key, name, icon = self._app_for(win)
         hour = str(time.localtime().tm_hour)
-        self.data["apps"][key] = self.data["apps"].get(key, 0) + SAMPLE_S
-        per_hour = self.data["hours"].setdefault(hour, {})
-        per_hour[key] = per_hour.get(key, 0) + SAMPLE_S
+        secs = round(elapsed, 1)
+        self._add(key, hour, secs)
         self.data["names"][key] = [name, icon]
-        now = time.monotonic()
-        if not self._dirty_since:
-            self._dirty_since = now
-        elif now - self._dirty_since > 60:            # write at most once a minute
-            self._save()
+        self._recent.append((now, self._day, key, hour, secs))
+        self._mark_dirty()
         return True
 
     # ------------------------------------------------------------ drawing
@@ -159,6 +293,7 @@ class ScreenTimeWidget(GlassWidget):
         for r, key in enumerate(top):                 # top three apps
             y = 72 + r * 26
             name, icon = self.data["names"].get(key, [key, ""])
+            name = self._short(name)
             pixbuf = self._icon_pixbuf(icon, 18) if icon else None
             if pixbuf:
                 Gdk.cairo_set_source_pixbuf(cr, pixbuf, 16, y)
