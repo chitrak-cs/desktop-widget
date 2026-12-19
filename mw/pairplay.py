@@ -16,7 +16,9 @@ import json
 import math
 import subprocess
 import threading
+import time
 
+import cairo
 from gi.repository import GLib
 
 from .base import GlassWidget
@@ -68,17 +70,30 @@ def read_graph():
             sinks[o["id"]] = {"id": o["id"], "name": props.get("node.name"), "label": label}
         elif o.get("type") == "PipeWire:Interface:Node" and cls == "Stream/Output/Audio":
             streams[o["id"]] = {"id": o["id"],
-                                "app": props.get("application.name") or props.get("node.name") or "App",
-                                "running": info.get("state") == "running", "sink": None}
+                                "app": (props.get("application.name") or props.get("node.name") or "App").strip() or "App",
+                                "running": info.get("state") == "running", "sink": None,
+                                "sinks": [], "extra": {}}
         elif o.get("type") == "PipeWire:Interface:Link":
             # One app can feed several nodes (a speaker plus a recorder), so keep them all.
-            links.setdefault(info.get("output-node-id"), set()).add(info.get("input-node-id"))
+            lp = info.get("props") or {}
+            # WirePlumber's own links belong to its client; the extra ones PairPlay adds with
+            # pw-link outlive their creator ("linger") and belong to no client.
+            ours = bool(lp.get("object.linger")) and "client.id" not in lp
+            links.setdefault(info.get("output-node-id"), []).append((info.get("input-node-id"), o["id"], ours))
         elif o.get("type") == "PipeWire:Interface:Metadata" and props.get("metadata.name") == "default":
             for m in o.get("metadata") or []:
                 if m.get("key") == "default.audio.sink":
                     default = (m.get("value") or {}).get("name")
     for s in streams.values():
-        s["sink"] = next((n for n in links.get(s["id"], ()) if n in sinks), None)
+        for target, link_id, ours in links.get(s["id"], ()):
+            if target not in sinks:
+                continue
+            if target not in s["sinks"]:
+                s["sinks"].append(target)
+            if ours:
+                s["extra"].setdefault(target, []).append(link_id)
+        routed = [t for t in s["sinks"] if t not in s["extra"]]     # where WirePlumber sent it
+        s["sink"] = (routed or s["sinks"] or [None])[0]
     # Hide silent leftovers (a paused tab keeps its stream) unless they're the only thing there.
     live = [s for s in streams.values() if s["sink"]]
     return list(sinks.values()), live, default
@@ -100,7 +115,10 @@ def output_for(ctx, player):
         words = app.lower().split()
         return bool(words) and (word in app.lower() or words[0] in word)
     stream = next((s for s in pp.streams if matches(s["app"])), None)
-    return stream and next((o for o in pp.outputs if o["id"] == stream["sink"]), None)
+    out = stream and next((o for o in pp.outputs if o["id"] == stream["sink"]), None)
+    if out and pp.mirrored(stream) and len(pp.outputs) > 1:
+        out = dict(out, label=pp.all_label())
+    return out
 
 
 class PairPlayWidget(GlassWidget):
@@ -112,6 +130,9 @@ class PairPlayWidget(GlassWidget):
         self.outputs, self.streams, self.default = [], [], None
         self.error = None
         self._polling = False
+        # Apps you've set to play on every output, by app name; kept across restarts.
+        self.everywhere = self.ctx.state.setdefault("pairplay_everywhere", [])
+        self._tried = {}             # (stream id, sink id) -> when we last ran pw-link for it
 
     # ------------------------------------------------------------ data
     def tick(self):
@@ -131,23 +152,68 @@ class PairPlayWidget(GlassWidget):
         self.error = error
         if result:
             self.outputs, self.streams, self.default = result
+            self._link_everywhere()
         self.queue_draw()
         return False
+
+    def mirrored(self, stream):
+        return stream["app"] in self.everywhere
+
+    def all_label(self):
+        return "Both" if len(self.outputs) == 2 else "All"
+
+    def _link_everywhere(self):
+        """Every stream of an app set to "everywhere" gets a link to each output it isn't on:
+        new browser streams, a speaker that reconnected, a third device switched on."""
+        now = time.monotonic()
+        for s in self.streams:
+            if not self.mirrored(s):
+                continue
+            for o in self.outputs:
+                pair = (s["id"], o["id"])
+                if o["id"] in s["sinks"] or now - self._tried.get(pair, -1e9) < 6:
+                    continue
+                self._tried[pair] = now
+                # Node to node: pw-link pairs FL->FL, FR->FR (or a mono stream to both).
+                subprocess.Popen(["pw-link", str(s["id"]), str(o["id"])],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if len(self._tried) > 200:
+            self._tried = {k: v for k, v in self._tried.items() if now - v < 60}
+
+    def _unlink_extras(self, app):
+        for s in self.streams:
+            if s["app"] == app:
+                for ids in s["extra"].values():
+                    for link_id in ids:
+                        subprocess.Popen(["pw-cli", "destroy", str(link_id)],
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                s["extra"] = {}
 
     def _run(self, *argv):
         subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         GLib.timeout_add(400, lambda: self.tick() and False)
 
     def next_output(self, stream):
-        """Move a stream to the output after the one it's on now, wrapping around."""
+        """One tap = the next step of: each output in turn, then all of them at once."""
         if len(self.outputs) < 2:
             return
         ids = [o["id"] for o in self.outputs]
-        cur = ids.index(stream["sink"]) if stream["sink"] in ids else -1
-        target = self.outputs[(cur + 1) % len(ids)]
-        stream["sink"] = target["id"]     # optimistic: repaint now, the next poll confirms
+        steps = ids + ["all"]
+        cur = steps.index("all") if self.mirrored(stream) else (ids.index(stream["sink"]) if stream["sink"] in ids else -1)
+        nxt = steps[(cur + 1) % len(steps)]
+        if nxt == "all":
+            self.everywhere.append(stream["app"])
+            self.ctx.save_state_soon()
+            self._link_everywhere()
+        else:
+            if self.mirrored(stream):
+                self.everywhere.remove(stream["app"])
+                self.ctx.save_state_soon()
+                self._unlink_extras(stream["app"])
+            target = self.outputs[ids.index(nxt)]
+            stream["sink"], stream["sinks"] = target["id"], [target["id"]]  # optimistic repaint
+            self._run("pw-metadata", str(stream["id"]), "target.object", target["name"])
         self.queue_draw()
-        self._run("pw-metadata", str(stream["id"]), "target.object", target["name"])
 
     def set_default(self, output):
         self.default = output["name"]
@@ -164,16 +230,28 @@ class PairPlayWidget(GlassWidget):
     def _label(self, sink_id):
         return next((o["label"] for o in self.outputs if o["id"] == sink_id), "—")
 
-    def _pill(self, cr, label, color, right, cy):
+    def _pill(self, cr, label, color, right, cy, colors=None):
         t = self.ctx.theme
         pw = min(70, max(34, len(label) * 6 + 16))
         x = right - pw
         rounded_rect(cr, x, cy - 9, pw, 18, 9)
-        cr.set_source_rgba(*color[:3], 0.22)
-        cr.fill_preserve()
-        cr.set_source_rgba(*color[:3], 0.55)
-        cr.set_line_width(1)
-        cr.stroke()
+        if colors:                        # on every output: blend all their colours
+            for alpha, stroke in ((0.22, False), (0.6, True)):
+                grad = cairo.LinearGradient(x, 0, x + pw, 0)
+                for k, c in enumerate(colors):
+                    grad.add_color_stop_rgba(k / max(1, len(colors) - 1), *c[:3], alpha)
+                cr.set_source(grad)
+                if stroke:
+                    cr.set_line_width(1)
+                    cr.stroke()
+                else:
+                    cr.fill_preserve()
+        else:
+            cr.set_source_rgba(*color[:3], 0.22)
+            cr.fill_preserve()
+            cr.set_source_rgba(*color[:3], 0.55)
+            cr.set_line_width(1)
+            cr.stroke()
         text(cr, label, x + pw / 2, cy, 9.5, t.fg, weight=700, align="center", anchor="middle",
              max_width=pw - 10)
         return pw
@@ -201,13 +279,18 @@ class PairPlayWidget(GlassWidget):
                 top = ROW_TOP + i * ROW_H
                 cy = top + ROW_H / 2
                 color = self._color(s["sink"])
-                cr.set_source_rgba(*color)
-                cr.arc(21, cy, 3.6, 0, math.tau)
-                cr.fill()
-                pw = self._pill(cr, self._label(s["sink"]), color, w - 14, cy)
+                every = self.mirrored(s) and n_out > 1
+                colors = [self._color(o["id"]) for o in self.outputs] if every else None
+                for k, c in enumerate(colors or [color]):     # one dot per output it plays on
+                    cr.set_source_rgba(*c)
+                    cr.arc(21 + k * 5 - (len(colors or [color]) - 1) * 2.5, cy, 3.6 if not every else 2.6, 0, math.tau)
+                    cr.fill()
+                label = self.all_label() if every else self._label(s["sink"])
+                pw = self._pill(cr, label, color, w - 14, cy, colors)
                 text(cr, s["app"], 31, cy, 11.5, t.fg, weight=600, anchor="middle", max_width=w - 14 - pw - 6 - 31)
                 self.add_hotspot(8, top, w - 16, ROW_H, lambda s=s: self.next_output(s))
-            hint = "Tap an app to switch" if n_out > 1 else "Connect headphones to split"
+            hint = (f"Tap to switch · then {self.all_label()}" if n_out > 1
+                    else "Connect headphones to split")
             if len(self.streams) > MAX_ROWS:
                 hint = f"+{len(self.streams) - MAX_ROWS} more apps"
             text(cr, hint, w / 2, h - 18, 9.5, t.fg3, weight=600, align="center", anchor="middle")
