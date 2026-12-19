@@ -96,8 +96,10 @@ def output_for(ctx, player):
     word = ident[0] if ident else ""
     if not word:
         return None
-    stream = next((s for s in pp.streams
-                   if word in s["app"].lower() or s["app"].lower().split()[0] in word), None)
+    def matches(app):
+        words = app.lower().split()
+        return bool(words) and (word in app.lower() or words[0] in word)
+    stream = next((s for s in pp.streams if matches(s["app"])), None)
     return stream and next((o for o in pp.outputs if o["id"] == stream["sink"]), None)
 
 

@@ -106,6 +106,11 @@ class Capture(threading.Thread):
                 self.sink.append([0.0] * BARS)
             else:
                 self.sink.append(spectrum_levels(samples))
+        self.stop()
+        try:
+            self.proc.wait(timeout=2)   # reap it: no zombie pw-record left behind
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
 
     def stop(self):
         self.running = False
@@ -161,7 +166,7 @@ class VisualizerWidget(GlassWidget):
         if playing:
             self.last_playing = now
             target = self._music_sink(player)
-            if self.capture and self.capture.is_alive() and target != self.capture.target:
+            if self.capture and self.capture.is_alive() and target and target != self.capture.target:
                 self.capture.stop()               # music moved to another output: follow it
                 self.capture = None
             if not self.capture or not self.capture.is_alive():

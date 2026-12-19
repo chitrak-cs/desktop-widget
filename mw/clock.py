@@ -36,7 +36,20 @@ class ClockWidget(GlassWidget):
         cr.line_to(cx + dx * r1, cy + dy * r1)
         cr.stroke()
 
-    def draw_content(self, cr, w, h):
+    def draw_background(self, cr, w, h):
+        """Glass plus the dial (face, ticks, numerals), painted once into a surface and reused.
+        Only the hands change every frame, so 20 fps no longer re-lays-out 13 strings each time."""
+        key = (self._bg, self.ctx.theme, self.ctx.theme.dark, time.strftime("%Z"))
+        if getattr(self, "_dial_key", None) != key:
+            dial = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+            c = cairo.Context(dial)
+            self.draw_glass(c, w, h)
+            self._draw_dial(c, w, h)
+            self._dial, self._dial_key = dial, key
+        cr.set_source_surface(self._dial, 0, 0)
+        cr.paint()
+
+    def _draw_dial(self, cr, w, h):
         t = self.ctx.theme
         cx, cy = w / 2, h / 2
         R = min(w, h) / 2 - 11
@@ -61,6 +74,11 @@ class ClockWidget(GlassWidget):
                  R * 0.2, t.fg, weight=500, align="center", anchor="middle")
         text(cr, time.strftime("%Z"), cx, cy - R * 0.36, R * 0.12, t.fg2,
              weight=700, align="center", anchor="middle")
+
+    def draw_content(self, cr, w, h):
+        t = self.ctx.theme
+        cx, cy = w / 2, h / 2
+        R = min(w, h) / 2 - 11
 
         hour, minute, second = hand_angles(datetime.now())
         ink = t.fg

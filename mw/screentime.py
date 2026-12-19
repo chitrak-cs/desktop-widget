@@ -37,6 +37,7 @@ class ScreenTimeWidget(GlassWidget):
         self.screen = Wnck.Screen.get_default()
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         self._apps_by_wmclass = None
+        self._app_cache = {}            # (WM instance, WM class) -> (key, name, icon)
         self._icons = {}
         self._day = None
         self._dirty_since = 0.0
@@ -87,18 +88,27 @@ class ScreenTimeWidget(GlassWidget):
                 wm = info.get_startup_wm_class() if isinstance(info, Gio.DesktopAppInfo) else None
                 if wm:
                     self._apps_by_wmclass[wm.lower()] = info
+        cache_key = (instance, group)
+        hit = self._app_cache.get(cache_key)
+        if hit:
+            return hit
         info = None
         for candidate in (instance, group):
             if not candidate:
                 continue
             info = self._apps_by_wmclass.get(candidate.lower())
             for name in (candidate, candidate.lower()):
-                info = info or Gio.DesktopAppInfo.new(f"{name}.desktop")
+                if not info:
+                    try:   # PyGObject raises (not None) when there's no such .desktop file
+                        info = Gio.DesktopAppInfo.new(f"{name}.desktop")
+                    except TypeError:
+                        info = None
             if info:
                 break
         key = (info.get_id() if info else None) or group or instance or "Unknown"
         name = info.get_display_name() if info else (group or instance or "Unknown")
         icon = info.get_icon().to_string() if info and info.get_icon() else ""
+        self._app_cache[cache_key] = (key, name, icon)   # one lookup per app, not one every sample
         return key, name, icon
 
     def tick(self):

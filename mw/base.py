@@ -323,6 +323,17 @@ class GlassWidget(Gtk.Window):
         cr.restore()
 
     def _draw_mirror(self, cr, w, h):
+        """The mirror finish never changes for a card, so it's painted once and reused:
+        clock and visualizer redraw 20-30 times a second."""
+        key = (w, h, self.ctx.theme.dark)
+        if getattr(self, "_mirror_key", None) != key:
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+            self._paint_mirror(cairo.Context(surf), w, h)
+            self._mirror, self._mirror_key = surf, key
+        cr.set_source_surface(self._mirror, 0, 0)
+        cr.paint()
+
+    def _paint_mirror(self, cr, w, h):
         """Polished-glass finish painted over the card: top gloss, reflection streaks, darker foot."""
         dark = self.ctx.theme.dark
         gloss = cairo.LinearGradient(0, 0, 0, h * 0.55)
