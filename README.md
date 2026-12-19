@@ -18,7 +18,7 @@ There's also a pixel-art wallpaper, a translucent top bar and a real frosted-gla
 | **Clock** | Analog clock with a sweeping second hand |
 | **Calendar** | Month view, today highlighted |
 | **Now Playing** | Current track from any MPRIS player (Spotify, browsers, VLC…), with album art and controls |
-| **PairPlay** | Send each app's sound to its own output: tap an app to move it to the next device (headphones, speaker, HDMI, Bluetooth). With nothing playing, tap an output to make it the default |
+| **PairPlay** | Send each app's sound to its own output: tap an app to move it to the next device (headphones, speaker, HDMI, Bluetooth), or past the last one to **Both / All** to play it on every device at once (two Bluetooth speakers work too). With nothing playing, tap an output to make it the default |
 | **Visualizer** | Live music spectrum bars, only while something is playing |
 | **System** | CPU, memory, disk and battery rings |
 | **To-Do** | Click to tick tasks off; backed by a plain `todo.md` you can edit anywhere |
@@ -78,7 +78,7 @@ Optional, for the widgets that use them:
 |---|---|
 | [`gh`](https://cli.github.com) (logged in with `gh auth login`) | GitHub |
 | `pw-record` (PipeWire, preinstalled on Ubuntu) | Visualizer |
-| `pw-dump`, `pw-metadata`, `wpctl` (PipeWire, preinstalled) | PairPlay |
+| `pw-dump`, `pw-metadata`, `pw-link`, `wpctl` (PipeWire, preinstalled) | PairPlay |
 | `nmcli` (NetworkManager, preinstalled) | Net Speed's network name |
 | `docker` | Dev Ports' container names |
 | [Claude desktop app / Claude Code](https://claude.ai/download) | Claude |
